@@ -49,7 +49,10 @@ You can switch boards without editing the config:
 jira-kanban 17           # positional board ID
 jira-kanban --board 17   # flag form
 jira-kanban --debug      # verbose debug logging
+jira-kanban --mine --group-epic --quick-filter 18953   # start with these on
 ```
+
+`--quick-filter` takes the exact quick filter name (case-insensitive) or its id (the `quickFilter=` number in Jira URLs). It overrides the `quick_filter` config key for that run without saving it. An unknown value lists the available filters and exits.
 
 Logs are always written to a platform-appropriate location (`/var/log/jira-kanban/debug.log` on Linux, `~/Library/Logs/jira-kanban/debug.log` on macOS). Pass `--debug` to increase verbosity and print the log path on startup.
 
@@ -61,6 +64,9 @@ Logs are always written to a platform-appropriate location (`/var/log/jira-kanba
 | `↑` / `↓` | Move between cards |
 | `f` | Filter by assignee |
 | `^E` | Filter by epic |
+| `m` | Toggle only my issues |
+| `g` | Toggle grouping by epic (epic header rows, cards without epic last) |
+| `F` | Pick a board quick filter (the selected name is saved as `quick_filter` in config; `(none)` clears it) |
 | `s` | Toggle current-sprint filter (scrum boards only; hidden on boards without sprint support) |
 | `h` | Toggle hiding empty columns (persisted to config) |
 | `/` | Search board (fuzzy, local) — press `Tab` for global JQL search |
@@ -111,6 +117,7 @@ The selected theme is saved to `~/.config/jira-kanban/config.yml` and restored o
 
 ```yaml
 theme: "Kanagawa Light"
+quick_filter: "Recent work"   # optional, board quick filter applied at startup
 ```
 
 Cache is stored at `$XDG_CACHE_HOME/jira-kanban/<board-id>.json`.

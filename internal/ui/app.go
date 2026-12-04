@@ -26,7 +26,7 @@ type appContext struct {
 // Run starts the interactive TUI for the given board data.
 // When needsSync is true the board was loaded from cache and a
 // background refresh is triggered immediately after the first render.
-func Run(client *jira.Client, boardID int, data jira.Board, baseURL string, needsSync bool) error {
+func Run(client *jira.Client, boardID int, data jira.Board, baseURL string, needsSync bool, opts Options) error {
 	if err := loadThemePrefs(); err != nil {
 		_ = err
 	}
@@ -42,11 +42,18 @@ func Run(client *jira.Client, boardID int, data jira.Board, baseURL string, need
 		baseURL: baseURL,
 	}
 
+	state.groupEpic = opts.GroupEpic
+	startQuickFilter(ctx, opts.QuickFilter)
+
 	go func() {
 		if me, err := client.GetCurrentUser(); err == nil && me.DisplayName != "" {
 			ctx.app.QueueUpdateDraw(func() {
 				state.currentUser = me.DisplayName
 				state.accountID = me.AccountID
+				if opts.Mine {
+					state.memberFilter = me.DisplayName
+					state.clampSelection()
+				}
 			})
 		}
 	}()
@@ -63,6 +70,9 @@ func Run(client *jira.Client, boardID int, data jira.Board, baseURL string, need
 		}
 		if state.epicFilter != nil {
 			return handleEpicFilterInput(ctx, event)
+		}
+		if state.qfPicker != nil {
+			return handleQuickFilterInput(ctx, event)
 		}
 		if state.assigneePicker != nil {
 			return handleAssigneePickerInput(ctx, event)

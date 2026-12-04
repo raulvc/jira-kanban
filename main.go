@@ -24,6 +24,9 @@ func main() {
 func run() error {
 	debugFlag := flag.Bool("debug", false, "enable verbose debug logging")
 	boardFlag := flag.Int("board", 0, "board ID override")
+	mineFlag := flag.Bool("mine", false, "start with only my issues")
+	groupFlag := flag.Bool("group-epic", false, "start grouped by epic")
+	qfFlag := flag.String("quick-filter", "", "start with this board quick filter (name or id)")
 	flag.Parse()
 
 	logPath, err := debug.Init(*debugFlag)
@@ -47,7 +50,7 @@ func run() error {
 	if *boardFlag > 0 {
 		cfg.BoardID = *boardFlag
 	}
-	parseBoardFlag(&cfg)
+	parseBoardArgs(&cfg, flag.Args())
 
 	if err := config.Ensure(&cfg, func() error {
 		client := jira.NewClient(cfg.BaseURL, cfg.Email, cfg.APIToken)
@@ -70,7 +73,24 @@ func run() error {
 	}
 	clearProgress()
 
-	return ui.Run(client, cfg.BoardID, data, cfg.BaseURL, fromCache)
+	opts := ui.Options{Mine: *mineFlag, GroupEpic: *groupFlag, QuickFilter: cfg.QuickFilter}
+	if *qfFlag != "" {
+		filters, err := client.FetchQuickFilters(cfg.BoardID)
+		if err != nil {
+			return err
+		}
+		qf, ok := jira.MatchQuickFilter(filters, *qfFlag)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown quick filter %q, available:\n", *qfFlag)
+			for _, f := range filters {
+				fmt.Fprintf(os.Stderr, "  %d  %s\n", f.ID, f.Name)
+			}
+			os.Exit(2)
+		}
+		opts.QuickFilter = qf.Name
+	}
+
+	return ui.Run(client, cfg.BoardID, data, cfg.BaseURL, fromCache, opts)
 }
 
 const barWidth = 30
@@ -98,12 +118,9 @@ func clearProgress() {
 	fmt.Fprintf(os.Stderr, "\r%s\r", strings.Repeat(" ", 80))
 }
 
-// parseBoardFlag applies positional board ID overrides (when --board was not set).
-func parseBoardFlag(cfg *config.Config) {
-	for _, arg := range os.Args[1:] {
-		if arg == "--board" || arg == "-board" {
-			continue
-		}
+// parseBoardArgs applies positional board ID overrides (when --board was not set).
+func parseBoardArgs(cfg *config.Config, args []string) {
+	for _, arg := range args {
 		if id, err := strconv.Atoi(arg); err == nil && id > 0 {
 			cfg.BoardID = id
 		}

@@ -466,3 +466,28 @@ func TestBuildHelpText_HidesSprintWhenUnsupported(t *testing.T) {
 	is.NotContains(text, "sprint", "sprint entry hidden on boards without sprint support")
 	is.Contains(text, "f filter", "other entries still present")
 }
+
+func TestFilteredData_GroupByEpic(t *testing.T) {
+	is := assert.New(t)
+	s := newBoardState(jira.Board{Columns: []jira.Column{{Name: "c", Issues: []jira.Card{
+		{Key: "P-1"}, {Key: "P-2", Epic: "B"}, {Key: "P-3", Epic: "A"}, {Key: "P-4", Epic: "B"}, {Key: "P-5"},
+	}}}})
+	s.groupEpic = true
+	var keys []string
+	for _, c := range s.filteredData().Columns[0].Issues {
+		keys = append(keys, c.Key)
+	}
+	is.Equal([]string{"P-3", "P-2", "P-4", "P-1", "P-5"}, keys)
+}
+
+func TestToggleMine(t *testing.T) {
+	is := assert.New(t)
+	s := newBoardState(testBoard())
+	toggleMine(s)
+	is.Equal("", s.memberFilter, "no-op until the user is known")
+	s.currentUser = "Ann"
+	toggleMine(s)
+	is.Equal("Ann", s.memberFilter)
+	toggleMine(s)
+	is.Equal("", s.memberFilter)
+}

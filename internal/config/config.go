@@ -23,6 +23,8 @@ type Config struct {
 	BoardID   int    `yaml:"board_id"`
 	Theme     string `yaml:"theme"`
 	HideEmpty bool   `yaml:"hide_empty"`
+	// QuickFilter is the name of the board quick filter applied at startup.
+	QuickFilter string `yaml:"quick_filter,omitempty"`
 }
 
 // Path returns the default configuration file location.

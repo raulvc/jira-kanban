@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -41,7 +42,13 @@ type boardState struct {
 	sprintKeys        map[string]bool
 	sprintName        string
 	sprintUnsupported bool
-	currentUser       string
+	groupEpic         bool
+	qfPicker          *epicFilterState
+	qfList            []jira.QuickFilter
+	qfName            string
+	qfLoading         bool
+	qfKeys            map[string]bool
+	currentUser      string
 	accountID         string
 	projectKey        string
 	pendingSelect     string // key to select after next board reload
@@ -338,7 +345,19 @@ func (s *boardState) filteredData() filteredBoard {
 			if s.sprintOn && !s.sprintKeys[card.Key] {
 				continue
 			}
+			if s.qfName != "" && !s.qfKeys[card.Key] {
+				continue
+			}
 			fc.Issues = append(fc.Issues, card)
+		}
+		if s.groupEpic {
+			sort.SliceStable(fc.Issues, func(i, j int) bool {
+				a, b := fc.Issues[i].Epic, fc.Issues[j].Epic
+				if a == "" || b == "" {
+					return a != "" && b == ""
+				}
+				return a < b
+			})
 		}
 		result.Columns = append(result.Columns, fc)
 		result.origIdx = append(result.origIdx, ci)
@@ -433,6 +452,9 @@ func drawBoard(screen tcell.Screen, s *boardState, boardID, x, y, width, height 
 	if s.epicFilter != nil {
 		drawEpicFilterModal(screen, s.epicFilter, width, height)
 	}
+	if s.qfPicker != nil {
+		drawEpicFilterModal(screen, s.qfPicker, width, height)
+	}
 	if s.detail != nil {
 		drawDetailModal(screen, s.detail, width, height)
 	}
@@ -523,6 +545,14 @@ func drawStatusBar(screen tcell.Screen, s *boardState, boardID, x, y, width int)
 		} else if s.sprintLoading {
 			text += "  sprint: …"
 		}
+		if s.qfName != "" {
+			text += fmt.Sprintf("  qf: %s", s.qfName)
+		} else if s.qfLoading {
+			text += "  qf: …"
+		}
+		if s.groupEpic {
+			text += "  group: epic"
+		}
 		if s.hideEmpty {
 			text += "  hide-empty"
 		}
@@ -544,6 +574,9 @@ func buildHelpText(s *boardState) string {
 		"↑/↓ cards",
 		"e edit",
 		"f filter",
+		"m mine",
+		"g group",
+		"F quick filter",
 		"^E epic",
 	}
 	if !s.sprintUnsupported {
@@ -625,12 +658,18 @@ func drawColumnCards(screen tcell.Screen, fd filteredBoard, s *boardState, ci in
 	scroll := s.scrollOffset[oci]
 
 	if active {
-		scroll = ensureVisible(col.Issues, curCard, scroll, w, h)
+		scroll = ensureVisibleGrouped(col.Issues, curCard, scroll, w, h, s.groupEpic)
 		s.scrollOffset[oci] = scroll
 	}
 
 	drawY := y - scroll
 	for j, card := range col.Issues {
+		if epicHeaderBefore(col.Issues, j, s.groupEpic) {
+			if drawY >= y && drawY < y+h {
+				drawEpicHeader(screen, card.Epic, x, drawY, w)
+			}
+			drawY++
+		}
 		ch := cardHeight(card, w)
 		if drawY+ch <= y {
 			drawY += ch
@@ -659,12 +698,42 @@ func cardHeight(card jira.Card, colWidth int) int {
 	return h
 }
 
+// epicHeaderBefore reports whether an epic header row is drawn before card j.
+func epicHeaderBefore(issues []jira.Card, j int, group bool) bool {
+	return group && (j == 0 || issues[j].Epic != issues[j-1].Epic)
+}
+
+func drawEpicHeader(screen tcell.Screen, epic string, x, y, w int) {
+	label := epic
+	bg := T().Muted
+	if epic == "" {
+		label = "No epic"
+	} else {
+		bg = epicColor(epic)
+	}
+	st := tcell.StyleDefault.Foreground(T().BadgeFg).Background(bg).Bold(true)
+	fillRow(screen, x, y, w-1, st)
+	drawText(screen, x+1, y, truncStr(label, w-4), st, w-2)
+}
+
 func ensureVisible(issues []jira.Card, idx, scroll, colW, viewH int) int {
+	return ensureVisibleGrouped(issues, idx, scroll, colW, viewH, false)
+}
+
+// ensureVisibleGrouped is ensureVisible for a column that may draw epic
+// header rows, which take screen lines but are not selectable.
+func ensureVisibleGrouped(issues []jira.Card, idx, scroll, colW, viewH int, group bool) int {
 	top := 0
 	for j := range idx {
+		if epicHeaderBefore(issues, j, group) {
+			top++
+		}
 		top += cardHeight(issues[j], colW)
 	}
 	bot := top + cardHeight(issues[idx], colW)
+	if epicHeaderBefore(issues, idx, group) {
+		bot++
+	}
 	if top < scroll {
 		scroll = top
 	}
@@ -853,6 +922,15 @@ func handleBoardRune(ctx *appContext, event *tcell.EventKey) *tcell.EventKey {
 		return nil
 	case 's':
 		toggleSprintFilter(ctx)
+		return nil
+	case 'm':
+		toggleMine(ctx.state)
+		return nil
+	case 'g':
+		toggleGroupEpic(ctx.state)
+		return nil
+	case 'F':
+		openQuickFilterPicker(ctx)
 		return nil
 	case 'e':
 		if card := ctx.state.selectedCard(); card != nil {

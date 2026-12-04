@@ -196,6 +196,7 @@ func drawFilterModal(screen tcell.Screen, f *filterState, screenW, screenH int, 
 // ── epic filter ──────────────────────────────────────────────────────────────
 
 type epicFilterState struct {
+	title    string // overrides the default modal title
 	epics    []string
 	query    string
 	selected int
@@ -290,7 +291,11 @@ func drawEpicFilterModal(screen tcell.Screen, f *epicFilterState, screenW, scree
 	drawBorder(screen, ox, oy, boxW, boxH, borderStyle)
 
 	cy := oy + 1
-	drawText(screen, ox+padding, cy, " Filter by epic ", titleStyle, contentW)
+	title := " Filter by epic "
+	if f.title != "" {
+		title = " " + f.title + " "
+	}
+	drawText(screen, ox+padding, cy, title, titleStyle, contentW)
 	cy++
 
 	fillRow(screen, ox+padding, cy, contentW, searchStyle)
